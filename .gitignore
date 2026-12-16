@@ -1,0 +1,21 @@
+# LinkVault — git ignore rules
+
+# dependencies
+node_modules/
+
+# build output
+client/dist/
+client/build/
+
+# environment variables (never commit secrets)
+.env
+.env.local
+.env.*.local
+
+# MongoDB data directory (local mongod persistence, created automatically)
+server/data/
+
+# logs & OS files
+*.log
+.DS_Store
+Thumbs.db

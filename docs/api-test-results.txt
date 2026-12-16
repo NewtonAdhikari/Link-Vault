@@ -1,0 +1,87 @@
+LinkVault API test suite — 2026-12-16 04:33:25
+Target: http://localhost:5000/api
+
+=== 1. Add bookmark (POST /api/bookmarks) ===
+PASS  POST valid bookmark returns 201                      (HTTP 201)
+      created id: 6b221495c0470d50db88f71a  title: MDN Web Docs  createdAt: 2026-12-16T04:33:25.982Z
+
+=== 2. Retrieve bookmarks (GET /api/bookmarks) ===
+PASS  GET list returns 200                                 (HTTP 200)
+      count field: 3  titles: ['MDN Web Docs', 'React Documentation', 'GitHub']
+PASS  GET single bookmark by id                            (HTTP 200)
+PASS  GET single returns correct title                     (HTTP MDN Web Docs)
+
+=== 3. Edit bookmark (PUT /api/bookmarks/:id) ===
+PASS  PUT update returns 200                               (HTTP 200)
+PASS  description updated                                  (HTTP Web technology reference (edited via PUT))
+      updatedAt bumped: 2026-12-16T04:33:26.116Z
+
+=== 4. Delete bookmark (DELETE /api/bookmarks/:id) ===
+PASS  DELETE returns 200                                   (HTTP 200)
+PASS  GET deleted bookmark returns 404                     (HTTP 404)
+
+=== 5. Favorites (PATCH /api/bookmarks/:id/favorite) ===
+PASS  toggle ON returns 200                                (HTTP 200)
+PASS  isFavorite is now true                               (HTTP True)
+      message: Added to favorites
+PASS  toggle OFF returns 200                               (HTTP 200)
+PASS  isFavorite is now false                              (HTTP False)
+      (toggled back ON for demo data)
+      favorites filter count: 2  titles: ['MDN Web Docs', 'GitHub']
+
+=== 6. Create categories (POST /api/categories) ===
+PASS  POST category returns 201                            (HTTP 201)
+      created: Testing
+PASS  duplicate (case-insensitive) returns 409             (HTTP 409)
+      message: Category "Testing" already exists
+PASS  GET categories returns 200                           (HTTP 200)
+      categories: ['Design:0', 'Development:2', 'Learning:1', 'Testing:0']
+
+=== 7. Search bookmarks (?search=) ===
+PASS  search returns 200                                   (HTTP 200)
+      results: ['GitHub']
+PASS  search 'github' finds only GitHub                    (HTTP 1)
+PASS  search also matches URL                              (HTTP 1)
+PASS  no match returns empty list                          (HTTP 0)
+
+=== 8. Filter by category (?category=) ===
+PASS  filter Learning returns 200                          (HTTP 200)
+      results: ['MDN Web Docs']
+PASS  filter Learning finds only MDN                       (HTTP 1)
+PASS  combined filter category+favorite                    (HTTP 1)
+
+=== 9. Open saved URLs safely (static check of client source) ===
+PASS  Visit links use target=_blank + rel=noopener noreferrer (HTTP ok)
+      (runtime verification: browser showed href=https://github.com, target=_blank, rel=noopener noreferrer)
+
+=== 10. MongoDB persistence (restart mongod AND the API server) ===
+      bookmarks before restart: 3
+      API server stopped
+      mongod stopped
+      mongod restarted (dbpath: server/data)
+      API server restarted
+PASS  data survives full restart (not mock/localStorage)   (HTTP 3)
+PASS  edited bookmark still readable after restart         (HTTP 200)
+PASS  edits persisted too                                  (HTTP Web technology reference (edited via PUT))
+
+=== 11. Invalid URL + missing title validation ===
+PASS  invalid URL returns 400                              (HTTP 400)
+      errors: {'url': 'Enter a valid URL, for example https://example.com'}
+PASS  empty title returns 400                              (HTTP 400)
+PASS  non-http(s) scheme returns 400                       (HTTP 400)
+PASS  duplicate URL returns 409                            (HTTP 409)
+      message: A bookmark with this URL already exists
+
+=== 12. Invalid MongoDB IDs and missing records ===
+PASS  GET malformed id returns 400                         (HTTP 400)
+      message: '12345' is not a valid MongoDB ID
+PASS  DELETE malformed id returns 400                      (HTTP 400)
+PASS  valid-but-missing id returns 404                     (HTTP 404)
+      message: Bookmark not found
+
+=== Bonus: stats endpoint + unknown route ===
+PASS  GET /stats returns 200                               (HTTP 200)
+      stats: {'totalBookmarks': 3, 'totalFavorites': 2, 'totalCategories': 4}  recent: 3 recent items
+PASS  unknown route returns 404                            (HTTP 404)
+
+================ RESULT: 36 passed, 0 failed ================
