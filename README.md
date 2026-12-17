@@ -17,11 +17,6 @@ LinkVault is a two-tier MERN application:
 - an **Express REST API** that owns all business logic, validation and error handling;
 - **MongoDB** (via Mongoose) that persists every bookmark and category.
 
-The frontend never stores bookmark data locally — every action (add, edit, delete, favorite,
-search, filter, stats) hits the REST API, which reads and writes MongoDB. This makes the API
-independently testable (it is verified with a scripted HTTP suite, see
-[`docs/testing-report.md`](docs/testing-report.md)) and keeps the client stateless and simple.
-
 ## 2. Problem statement
 
 Developers collect many useful links — documentation, tutorials, tools, articles — but the
@@ -355,16 +350,3 @@ rather than fabricated usage evidence, as the assessment requires.
 - Rate limiting is per-IP and in-memory (`express-rate-limit`): budgets reset when the API
   restarts; behind a reverse proxy, `trust proxy` settings would need adjusting.
 - Statistics are fetched once per page load (no live push/websocket updates).
-
-## 16. Future improvements
-
-1. **Import/export** — one-click import from browser-exported HTML bookmark files and export to JSON.
-2. **Pagination / infinite scroll** and virtualized lists for very large collections.
-3. **Richer search** — include descriptions and tags, fuzzy matching, search-highlighting.
-4. **Bulk actions** — multi-select cards to favorite, move category or delete in one go.
-5. **Drag-and-drop reordering** of bookmarks within a category.
-6. **Dark mode** (the design tokens in `App.css` make this a small change).
-7. **URL metadata preview** — fetch page titles/descriptions/favicons when a URL is pasted.
-8. **Automated test framework** — port the API suite into Vitest/Supertest and add component tests.
-9. **Keyboard shortcuts** — `n` for new bookmark, `/` to focus search.
-10. **Optional multi-user mode** — add JWT auth and per-user collections if requirements evolve.
