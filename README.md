@@ -38,8 +38,9 @@ URLs, a favorites view, and live statistics about the collection.
 4. **Delete bookmarks** — with a confirmation dialog that shows exactly what will be removed.
 5. **Mark bookmarks as favorites** — star toggle on every card, persisted in MongoDB.
 6. **Remove bookmarks from favorites** — the same toggle, with live list updates.
-7. **Create and assign categories** — a dedicated Categories page with live bookmark counts;
-   categories can also be created inline while adding a bookmark.
+7. **Create, rename and assign categories** — a dedicated Categories page with live bookmark
+   counts; renaming a category also updates the bookmarks that use it; categories can also be
+   created inline while adding a bookmark.
 8. **Search bookmarks** — debounced search over title **and** URL.
 9. **Filter by category** — clickable filter chips on the bookmarks list.
 10. **Filter favorites** — a dedicated Favorites page (plus a combinable `favorite=true` API filter).
@@ -58,7 +59,7 @@ URLs, a favorites view, and live statistics about the collection.
 | Backend | Node.js + Express 4 | Simple, well-known REST framework |
 | ODM | Mongoose 8 | Schema validation, timestamps, indexes |
 | Database | MongoDB 7.0 | Document store, persistent `dbpath` on disk |
-| Security | Helmet, CORS whitelist, env vars | Hardened headers, locked-down origins, no secrets in code |
+| Security | Helmet, CORS whitelist, rate limiting, env vars | Hardened headers, locked-down origins, per-IP request budgets, no secrets in code |
 
 ## 5. Architecture
 
@@ -103,7 +104,8 @@ linkvault/
 ├── server/                      # Express + MongoDB backend
 │   ├── config/                  # db.js (Mongoose connection)
 │   ├── controllers/             # bookmarkController.js, categoryController.js
-│   ├── middleware/              # validate.js, errorHandler.js, asyncHandler.js
+│   ├── middleware/              # validate.js, errorHandler.js, asyncHandler.js, rateLimiter.js
+│   ├── utils/                   # helpers.js (shared escapeRegex)
 │   ├── models/                  # Bookmark.js, Category.js
 │   ├── routes/                  # bookmarkRoutes.js, categoryRoutes.js
 │   ├── server.js                # App entry point
@@ -162,6 +164,7 @@ Base URL: `http://localhost:5000/api` — all responses use
 | PATCH | `/api/bookmarks/:id/favorite` | Toggle `isFavorite` on/off | 200 |
 | GET | `/api/categories` | List categories, each with a live `bookmarkCount` | 200 |
 | POST | `/api/categories` | Create a category `{ name }` (duplicate → 409) | 201 |
+| PUT | `/api/categories/:id` | Rename a category; its bookmarks are updated to the new name | 200 |
 | DELETE | `/api/categories/:id` | Delete a category; its bookmarks move to `General` | 200 |
 | GET | `/api/health` | Health check | 200 |
 
@@ -275,7 +278,7 @@ All screenshots were captured from the running application during testing.
 | --- | --- |
 | ![Dashboard](screenshots/01-dashboard.png) **Dashboard** — live stats + recent bookmarks | ![All bookmarks](screenshots/03-all-bookmarks.png) **All Bookmarks** — cards with category, tags, favorite star, actions |
 | ![Add bookmark modal](screenshots/05-add-bookmark-modal.png) **Add bookmark form** | ![Invalid URL error](screenshots/04-invalid-url-error.png) **Inline validation** — invalid URL blocked |
-| ![Categories](screenshots/02-categories.png) **Categories** — create/delete with live counts | ![Favorites](screenshots/06-favorites.png) **Favorites** — starred links only |
+| ![Categories](screenshots/02-categories.png) **Categories** — create/rename/delete with live counts | ![Favorites](screenshots/06-favorites.png) **Favorites** — starred links only |
 | ![Search and filter](screenshots/07-search-filter.png) **Search** — filters as you type | ![Edit bookmark](screenshots/08-edit-bookmark.png) **Edit bookmark** — pre-filled form |
 | ![Delete confirmation](screenshots/09-delete-confirm.png) **Delete confirmation** dialog | ![Duplicate URL](screenshots/10-duplicate-url.png) **Duplicate URL** rejected gracefully |
 | ![Mobile view](screenshots/11-mobile-view.png) **Mobile (375px)** — single column, no overflow | ![Mobile sidebar](screenshots/12-mobile-sidebar.png) **Mobile drawer** navigation |
@@ -283,10 +286,14 @@ All screenshots were captured from the running application during testing.
 ## 13. Testing results
 
 All 12 required test scenarios **pass**, verified two ways: a scripted HTTP suite against the
-API (**36 checks, 36 passed, 0 failed** — raw output in
+API (**48 checks, 48 passed, 0 failed** after the Phase 2 refactor — raw output in
 [`docs/api-test-results.txt`](docs/api-test-results.txt)) and a full manual run in a real
 headless Chrome (12 screenshots above). MongoDB persistence was proven by stopping **both**
-`mongod` and the API server, restarting them, and confirming all data *and edits* survived.
+`mongod` and the API server, restarting them, and confirming all data *and edits* survived. The
+suite also covers the category-rename endpoint and case-insensitive duplicate URLs, and is
+fully re-runnable; rate limiting was verified live (61-request burst → friendly 429). See
+[`docs/testing-report.md`](docs/testing-report.md) §9 and
+[`docs/refactor-report.md`](docs/refactor-report.md) for the full change list.
 
 | Scenario | Result | Scenario | Result |
 | --- | --- | --- | --- |
@@ -321,11 +328,14 @@ rather than fabricated usage evidence, as the assessment requires.
 - **Category on bookmarks is a plain string** (per the spec's schema). Deleting a category
   moves its bookmarks to `"General"`; a bookmark's category string could technically differ
   from the Category collection if data were modified outside the UI/API.
-- **Duplicate-URL detection is exact-match** on the trimmed URL (`https://GitHub.com` vs
-  `https://github.com/` would not collide).
+- **Duplicate-URL detection is case-insensitive but otherwise literal** — `https://GitHub.com`
+  and `https://github.com` now collide, but trailing-slash variants (`/` vs none) are still
+  treated as different URLs.
 - **URL reachability is not checked** — a bookmark can be saved for a URL that is offline.
 - **Duplicate-tag or tag normalization** beyond trimming is not applied (case is preserved).
 - The favorites list does not paginate; the list is intended for personal-scale collections.
+- Rate limiting is per-IP and in-memory (`express-rate-limit`): budgets reset when the API
+  restarts; behind a reverse proxy, `trust proxy` settings would need adjusting.
 - Statistics are fetched once per page load (no live push/websocket updates).
 
 ## 16. Future improvements

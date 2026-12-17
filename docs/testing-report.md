@@ -32,7 +32,8 @@ cd server && npm install && npm run dev
 # 3) Start the client
 cd client && npm install && npm run dev
 
-# 4) Run the scripted API suite (36 checks, covers all 12 scenarios below)
+# 4) Run the scripted API suite (48 checks since the Phase 2 refactor;
+#    covers all 12 scenarios below — the suite is re-runnable)
 bash <repo>/scripts/linkvault-api-tests.sh   # raw output also saved in docs/api-test-results.txt
 ```
 
@@ -194,3 +195,59 @@ The API suite additionally confirmed after the fix: stats aggregation, category 
 - No load/performance testing (single-user local app).
 - No cross-browser testing beyond Chromium-based headless Chrome.
 - Multi-user concurrency was not tested (the app is intentionally single-user — no auth, per the spec).
+
+## 9. Phase 2 — refactor re-verification (2026-12-17)
+
+After the Phase 1 submission, the whole codebase was audited again (a "fixing identified
+problems" pass) and improved. The complete change list with rationale is in
+[`refactor-report.md`](refactor-report.md); this section records the re-verification evidence.
+
+**What changed functionally:** new `PUT /api/categories/:id` (rename, bookmarks follow), shared
+regex helper, `validateCategory` middleware, case-insensitive duplicate-URL detection, rate
+limiting (`express-rate-limit`), graceful shutdown, error/retry states and a category-rename UI
+in the client, and a re-runnable test suite. No existing feature was removed; no mock or
+hard-coded data was introduced.
+
+### 9.1 Scripted API suite — extended and re-run: 48 passed, 0 failed
+
+New checks added to the suite (now re-runnable thanks to a new pre-clean scenario):
+
+- **Scenario 6b — rename category (9 checks):** rename with bookmarks (200; bookmarks follow —
+  `?category=Learning%20Renamed` finds the moved bookmark), rename onto an existing name (409),
+  rename back (200 ×2), malformed id (400), missing id (404).
+- **Scenario 11 — case-insensitive duplicates (3 checks):** posting `https://CASE-TEST.example/case`
+  after `https://case-test.example/CASE` returns **409**; editing one's *own* bookmark to a
+  case-variant URL returns **200**; cleanup delete works.
+- **Scenario 0 — pre-clean:** removes leftovers from earlier runs, making the whole suite
+  re-runnable (the previous version failed on a second run because scenario 1 re-posted an
+  existing URL).
+
+Raw output of the 2026-12-17 run: [`api-test-results.txt`](api-test-results.txt)
+(`RESULT: 48 passed, 0 failed`). Scenario 10 again restarted **both** `mongod` and the API
+server — and this time also exercised the new graceful-shutdown path on SIGTERM.
+
+### 9.2 Rate limiting — verified live
+
+- Every API response carries the standard `RateLimit-*` headers (observed:
+  `RateLimit: limit=300, remaining=…, reset=…`).
+- Burst test: **61 rapid DELETE** requests against a valid-but-missing category id →
+  requests 1–60 returned `404`, request 61 returned **429** with the friendly JSON body
+  `{"success":false,"message":"Too many write requests — please wait a moment before trying again."}`.
+
+### 9.3 Browser (UI) re-verification — headless Chrome
+
+| Check | Observed result |
+| --- | --- |
+| Dashboard render | 3 stat cards + recent list; **zero console errors** |
+| Category rename end-to-end | Pencil icon → inline input pre-filled → Save → toast `Category renamed to "Learning Zone". 1 bookmark(s) updated.`; heading updates live; API cross-check confirmed `Learning Zone` reports `bookmarkCount: 1` and the MDN bookmark now carries the new category string; renamed back via the UI |
+| Error states | With the API stopped, Bookmarks/Favorites and Categories show clear empty-states ("Could not load …") with a **Try again** button; after restarting the API, clicking "Try again" reloads the data successfully |
+| Silent-failure fix | A failed category-filter load now shows a toast instead of silently empty chips |
+| Mobile 375×667 | `scrollWidth == 375` (no horizontal overflow) on `/bookmarks`, `/favorites`, `/categories` — including the new inline rename row |
+| Console | React Router future-flag warnings eliminated (`v7_startTransition`, `v7_relativeSplatPath`); page errors: none |
+| Production build | `npm run build` clean: 113 modules, JS 248.87 kB (gzip 82.89 kB), CSS 12.42 kB |
+
+### 9.4 Result
+
+All Phase 1 functionality still passes (nothing regressed), and the new capabilities —
+rename, case-insensitive duplicate handling, rate limiting, retry flows — are verified at both
+the API and the UI level.

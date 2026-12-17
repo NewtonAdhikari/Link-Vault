@@ -129,6 +129,7 @@ export default function BookmarkForm({ open, bookmark, categories, onClose, onSa
               value={form.title}
               onChange={setField('title')}
               placeholder="My favorite site"
+              maxLength={120}
               autoFocus
             />
             {errors.title && <p className="field-error">{errors.title}</p>}
@@ -142,6 +143,7 @@ export default function BookmarkForm({ open, bookmark, categories, onClose, onSa
               onChange={setField('url')}
               placeholder="https://example.com"
               inputMode="url"
+              maxLength={2048}
             />
             {errors.url && <p className="field-error">{errors.url}</p>}
           </div>
@@ -154,6 +156,7 @@ export default function BookmarkForm({ open, bookmark, categories, onClose, onSa
               value={form.description}
               onChange={setField('description')}
               placeholder="What is this link about?"
+              maxLength={500}
             />
             {errors.description && <p className="field-error">{errors.description}</p>}
           </div>
@@ -167,6 +170,7 @@ export default function BookmarkForm({ open, bookmark, categories, onClose, onSa
                   value={newCategory}
                   onChange={(event) => setNewCategory(event.target.value)}
                   placeholder="New category name"
+                  maxLength={40}
                   autoFocus
                 />
               ) : (

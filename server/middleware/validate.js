@@ -58,6 +58,24 @@ const validateBookmark = (req, res, next) => {
   next();
 };
 
+// Validates the category payload for POST /api/categories and
+// PUT /api/categories/:id — the category counterpart of validateBookmark.
+const validateCategory = (req, res, next) => {
+  const errors = {};
+  const { name } = req.body || {};
+
+  if (typeof name !== 'string' || !name.trim()) {
+    errors.name = 'Category name is required';
+  } else if (name.trim().length > 40) {
+    errors.name = 'Category name must be 40 characters or fewer';
+  }
+
+  if (Object.keys(errors).length > 0) {
+    return res.status(400).json({ success: false, message: 'Validation failed', errors });
+  }
+  next();
+};
+
 // Rejects malformed MongoDB ObjectIDs in :id with a clear 400 message
 // instead of an unfriendly CastError.
 const validateObjectId = (req, res, next) => {
@@ -69,4 +87,4 @@ const validateObjectId = (req, res, next) => {
   next();
 };
 
-module.exports = { validateBookmark, validateObjectId };
+module.exports = { validateBookmark, validateCategory, validateObjectId };

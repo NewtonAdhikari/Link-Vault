@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # ============================================================
 # LinkVault API test suite
-# Covers the 12 test scenarios required by the project spec,
-# plus duplicate handling and stats. Run with the stack up:
+# Covers the 12 test scenarios required by the project spec, plus duplicate
+# handling, stats, category rename (PUT) and case-insensitive duplicate URLs.
+# The suite is re-runnable: scenario 0 removes leftovers from earlier runs.
+# Run with the stack up:
 #   bash linkvault-api-tests.sh
 # ============================================================
 set -u
@@ -33,6 +35,23 @@ http() { # method url [json-body]
 
 echo "LinkVault API test suite — $(date '+%Y-%m-%d %H:%M:%S')"
 echo "Target: $API"
+
+# ------------------------------------------------------------
+say "0. Pre-clean leftovers from earlier runs (keeps the suite re-runnable)"
+for term in 'developer.mozilla.org' 'delete-me' 'case-test.example'; do
+  http GET "$API/bookmarks?search=$term" >/dev/null
+  IDS=$(python3 -c "import json;d=json.load(open('$BODY'));print(' '.join(b['_id'] for b in d['data']))" 2>/dev/null)
+  for id in $IDS; do
+    curl -s -o /dev/null -X DELETE "$API/bookmarks/$id"
+    echo "      pre-cleaned bookmark $id"
+  done
+done
+http GET "$API/categories" >/dev/null
+STALE_CAT=$(python3 -c "import json;d=json.load(open('$BODY'));ts=[c['_id'] for c in d['data'] if c['name']=='Testing'];print(ts[0] if ts else '')" 2>/dev/null)
+if [ -n "$STALE_CAT" ]; then
+  curl -s -o /dev/null -X DELETE "$API/categories/$STALE_CAT"
+  echo "      pre-cleaned category 'Testing'"
+fi
 
 # ------------------------------------------------------------
 say "1. Add bookmark (POST /api/bookmarks)"
@@ -92,6 +111,29 @@ echo "      message: $(jq_field "d['message']" < "$BODY")"
 code=$(http GET "$API/categories")
 check "GET categories returns 200" 200 "$code"
 echo "      categories: $(jq_field "[c['name'] + ':' + str(c['bookmarkCount']) for c in d['data']]" < "$BODY")"
+
+# ------------------------------------------------------------
+say "6b. Rename category (PUT /api/categories/:id)"
+TEST_ID=$(jq_field "[c for c in d['data'] if c['name']=='Testing'][0]['_id']" < "$BODY")
+LEARN_ID=$(jq_field "[c for c in d['data'] if c['name']=='Learning'][0]['_id']" < "$BODY")
+code=$(http PUT "$API/categories/$LEARN_ID" '{"name":"Learning Renamed"}')
+check "PUT rename (with bookmarks) returns 200" 200 "$code"
+code=$(http GET "$API/bookmarks?category=Learning%20Renamed")
+check "bookmarks follow the rename" 1 "$(jq_field "d['count']" < "$BODY")"
+code=$(http PUT "$API/categories/$TEST_ID" '{"name":"Learning Renamed"}')
+check "rename onto existing name returns 409" 409 "$code"
+code=$(http PUT "$API/categories/$TEST_ID" '{"name":"Testing Renamed"}')
+check "rename to a free name returns 200" 200 "$code"
+code=$(http PUT "$API/categories/$TEST_ID" '{"name":"Testing"}')
+check "rename back returns 200" 200 "$code"
+code=$(http PUT "$API/categories/$LEARN_ID" '{"name":"Learning"}')
+check "rename bookmarks-category back returns 200" 200 "$code"
+code=$(http GET "$API/bookmarks?category=Learning")
+check "bookmarks restored after rename back" 1 "$(jq_field "d['count']" < "$BODY")"
+code=$(http PUT "$API/categories/12345" '{"name":"Bad"}')
+check "PUT malformed id returns 400" 400 "$code"
+code=$(http PUT "$API/categories/aaaaaaaaaaaaaaaaaaaaaaaa" '{"name":"Missing"}')
+check "PUT missing id returns 404" 404 "$code"
 
 # ------------------------------------------------------------
 say "7. Search bookmarks (?search=)"
@@ -154,6 +196,14 @@ check "non-http(s) scheme returns 400" 400 "$code"
 code=$(http POST "$API/bookmarks" '{"title":"GitHub Duplicate","url":"https://github.com"}')
 check "duplicate URL returns 409" 409 "$code"
 echo "      message: $(jq_field "d['message']" < "$BODY")"
+code=$(http POST "$API/bookmarks" '{"title":"Case Duplicate","url":"https://case-test.example/CASE"}')
+CASE_ID=$(jq_field "d['data']['_id']" < "$BODY")
+code=$(http POST "$API/bookmarks" '{"title":"Case Duplicate II","url":"https://CASE-TEST.example/case"}')
+check "duplicate URL (case-insensitive) returns 409" 409 "$code"
+code=$(http PUT "$API/bookmarks/$CASE_ID" '{"title":"Case Duplicate","url":"https://CASE-TEST.example/CASE","category":"General"}')
+check "editing own bookmark to a case variant returns 200" 200 "$code"
+code=$(http DELETE "$API/bookmarks/$CASE_ID")
+check "case-variant test bookmark cleaned up" 200 "$code"
 
 # ------------------------------------------------------------
 say "12. Invalid MongoDB IDs and missing records"

@@ -1,9 +1,13 @@
-LinkVault API test suite — 2026-12-16 04:33:25
+LinkVault API test suite — 2026-12-17 17:34:44
 Target: http://localhost:5000/api
+
+=== 0. Pre-clean leftovers from earlier runs (keeps the suite re-runnable) ===
+      pre-cleaned bookmark 6b221495c0470d50db88f71a
+      pre-cleaned category 'Testing'
 
 === 1. Add bookmark (POST /api/bookmarks) ===
 PASS  POST valid bookmark returns 201                      (HTTP 201)
-      created id: 6b221495c0470d50db88f71a  title: MDN Web Docs  createdAt: 2026-12-16T04:33:25.982Z
+      created id: 6b241d3427a58592b1adfa24  title: MDN Web Docs  createdAt: 2026-12-17T17:34:44.901Z
 
 === 2. Retrieve bookmarks (GET /api/bookmarks) ===
 PASS  GET list returns 200                                 (HTTP 200)
@@ -14,7 +18,7 @@ PASS  GET single returns correct title                     (HTTP MDN Web Docs)
 === 3. Edit bookmark (PUT /api/bookmarks/:id) ===
 PASS  PUT update returns 200                               (HTTP 200)
 PASS  description updated                                  (HTTP Web technology reference (edited via PUT))
-      updatedAt bumped: 2026-12-16T04:33:26.116Z
+      updatedAt bumped: 2026-12-17T17:34:45.047Z
 
 === 4. Delete bookmark (DELETE /api/bookmarks/:id) ===
 PASS  DELETE returns 200                                   (HTTP 200)
@@ -36,6 +40,17 @@ PASS  duplicate (case-insensitive) returns 409             (HTTP 409)
       message: Category "Testing" already exists
 PASS  GET categories returns 200                           (HTTP 200)
       categories: ['Design:0', 'Development:2', 'Learning:1', 'Testing:0']
+
+=== 6b. Rename category (PUT /api/categories/:id) ===
+PASS  PUT rename (with bookmarks) returns 200              (HTTP 200)
+PASS  bookmarks follow the rename                          (HTTP 1)
+PASS  rename onto existing name returns 409                (HTTP 409)
+PASS  rename to a free name returns 200                    (HTTP 200)
+PASS  rename back returns 200                              (HTTP 200)
+PASS  rename bookmarks-category back returns 200           (HTTP 200)
+PASS  bookmarks restored after rename back                 (HTTP 1)
+PASS  PUT malformed id returns 400                         (HTTP 400)
+PASS  PUT missing id returns 404                           (HTTP 404)
 
 === 7. Search bookmarks (?search=) ===
 PASS  search returns 200                                   (HTTP 200)
@@ -71,6 +86,9 @@ PASS  empty title returns 400                              (HTTP 400)
 PASS  non-http(s) scheme returns 400                       (HTTP 400)
 PASS  duplicate URL returns 409                            (HTTP 409)
       message: A bookmark with this URL already exists
+PASS  duplicate URL (case-insensitive) returns 409         (HTTP 409)
+PASS  editing own bookmark to a case variant returns 200   (HTTP 200)
+PASS  case-variant test bookmark cleaned up                (HTTP 200)
 
 === 12. Invalid MongoDB IDs and missing records ===
 PASS  GET malformed id returns 400                         (HTTP 400)
@@ -84,4 +102,4 @@ PASS  GET /stats returns 200                               (HTTP 200)
       stats: {'totalBookmarks': 3, 'totalFavorites': 2, 'totalCategories': 4}  recent: 3 recent items
 PASS  unknown route returns 404                            (HTTP 404)
 
-================ RESULT: 36 passed, 0 failed ================
+================ RESULT: 48 passed, 0 failed ================

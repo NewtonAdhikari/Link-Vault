@@ -11,8 +11,8 @@ html {
 
 body {
   font-family: 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
-  background: #f6f8fb;
-  color: #0f172a;
+  background: var(--bg, #f6f8fb);
+  color: var(--text, #0f172a);
   -webkit-font-smoothing: antialiased;
 }
 

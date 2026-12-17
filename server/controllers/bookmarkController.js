@@ -2,9 +2,16 @@
 const Bookmark = require('../models/Bookmark');
 const Category = require('../models/Category');
 const asyncHandler = require('../middleware/asyncHandler');
+const { escapeRegex } = require('../utils/helpers');
 
-// Escape user text so it is matched literally inside RegExp (e.g. "a+b")
-const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Case-insensitive URL duplicate check, so "https://GitHub.com" counts as the
+// same bookmark as "https://github.com". excludeId skips the bookmark that is
+// currently being edited.
+const findUrlDuplicate = (url, excludeId) =>
+  Bookmark.findOne({
+    url: new RegExp(`^${escapeRegex(url)}$`, 'i'),
+    ...(excludeId ? { _id: { $ne: excludeId } } : {}),
+  });
 
 // GET /api/bookmarks?search=&category=&favorite=
 exports.getBookmarks = asyncHandler(async (req, res) => {
@@ -41,7 +48,7 @@ exports.createBookmark = asyncHandler(async (req, res) => {
   const { title, url, description, category, tags, isFavorite } = req.body;
 
   // Friendly duplicate handling: the same URL cannot be saved twice
-  const duplicate = await Bookmark.findOne({ url: url.trim() });
+  const duplicate = await findUrlDuplicate(url.trim());
   if (duplicate) {
     return res
       .status(409)
@@ -71,7 +78,7 @@ exports.updateBookmark = asyncHandler(async (req, res) => {
 
   // If the URL changes, make sure no OTHER bookmark already uses it
   if (url && url.trim() !== bookmark.url) {
-    const duplicate = await Bookmark.findOne({ url: url.trim(), _id: { $ne: bookmark._id } });
+    const duplicate = await findUrlDuplicate(url.trim(), bookmark._id);
     if (duplicate) {
       return res
         .status(409)

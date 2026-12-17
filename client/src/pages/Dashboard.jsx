@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import EmptyState from '../components/EmptyState.jsx';
 import Loader from '../components/Loader.jsx';
@@ -10,20 +10,25 @@ export default function Dashboard() {
   const [stats, setStats] = useState(null);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    let active = true;
+  const loadStats = useCallback(() => {
+    setError('');
     getBookmarkStats()
-      .then((result) => active && setStats(result.data))
-      .catch((err) => active && setError(err.message));
-    return () => {
-      active = false;
-    };
+      .then((result) => setStats(result.data))
+      .catch((err) => setError(err.message));
   }, []);
+
+  useEffect(() => {
+    loadStats();
+  }, [loadStats]);
 
   if (error) {
     return (
       <section className="page">
-        <EmptyState icon="⚠️" title="Could not load the dashboard" text={error} />
+        <EmptyState icon="⚠️" title="Could not load the dashboard" text={error}>
+          <button className="btn btn-ghost" onClick={loadStats}>
+            Try again
+          </button>
+        </EmptyState>
       </section>
     );
   }

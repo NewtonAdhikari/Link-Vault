@@ -53,10 +53,11 @@ export default function Bookmarks({ favoritesOnly = false }) {
     try {
       const result = await getCategories();
       setCategoryNames(result.data.map((item) => item.name));
-    } catch {
-      // if categories fail to load the chips simply stay empty
+    } catch (error) {
+      // The filter chips are secondary — surface the problem without blocking the list
+      toast(`Could not load category filters: ${error.message}`, 'error');
     }
-  }, []);
+  }, [toast]);
 
   useEffect(() => {
     loadBookmarks();
@@ -153,7 +154,11 @@ export default function Bookmarks({ favoritesOnly = false }) {
       {loading ? (
         <Loader label="Loading bookmarks…" />
       ) : loadError ? (
-        <EmptyState icon="⚠️" title="Could not load bookmarks" text={loadError} />
+        <EmptyState icon="⚠️" title="Could not load bookmarks" text={loadError}>
+          <button className="btn btn-ghost" onClick={loadBookmarks}>
+            Try again
+          </button>
+        </EmptyState>
       ) : bookmarks.length === 0 ? (
         isFiltered ? (
           <EmptyState
