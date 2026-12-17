@@ -2,7 +2,10 @@
 # ============================================================
 # LinkVault API test suite
 # Covers the 12 test scenarios required by the project spec, plus duplicate
-# handling, stats, category rename (PUT) and case-insensitive duplicate URLs.
+# handling, stats, category rename (PUT), case-insensitive duplicate URLs,
+# and the backend-correction cases (§13–15: null/empty/whitespace handling,
+# partial updates that preserve stored fields, length limits, malformed
+# payloads, and schema-level validation surfaced through the API).
 # The suite is re-runnable: scenario 0 removes leftovers from earlier runs.
 # Run with the stack up:
 #   bash linkvault-api-tests.sh
@@ -38,7 +41,7 @@ echo "Target: $API"
 
 # ------------------------------------------------------------
 say "0. Pre-clean leftovers from earlier runs (keeps the suite re-runnable)"
-for term in 'developer.mozilla.org' 'delete-me' 'case-test.example'; do
+for term in 'developer.mozilla.org' 'delete-me' 'case-test.example' 'corrections.example' 'update-fixture.example'; do
   http GET "$API/bookmarks?search=$term" >/dev/null
   IDS=$(python3 -c "import json;d=json.load(open('$BODY'));print(' '.join(b['_id'] for b in d['data']))" 2>/dev/null)
   for id in $IDS; do
@@ -157,11 +160,12 @@ check "combined filter category+favorite" 1 "$(jq_field "d['count']" < "$BODY")"
 
 # ------------------------------------------------------------
 say "9. Open saved URLs safely (static check of client source)"
+# check() keeps the pass/fail counters itself — no manual increments here
 if grep -q 'target="_blank"' /home/z/my-project/download/linkvault/client/src/components/BookmarkCard.jsx \
    && grep -q 'rel="noopener noreferrer"' /home/z/my-project/download/linkvault/client/src/components/BookmarkCard.jsx; then
-  check "Visit links use target=_blank + rel=noopener noreferrer" "ok" "ok"; PASS=$((PASS+1))
+  check "Visit links use target=_blank + rel=noopener noreferrer" "ok" "ok"
 else
-  check "Visit links use target=_blank + rel=noopener noreferrer" "ok" "missing"; FAIL=$((FAIL+1))
+  check "Visit links use target=_blank + rel=noopener noreferrer" "ok" "missing"
 fi
 echo "      (runtime verification: browser showed href=https://github.com, target=_blank, rel=noopener noreferrer)"
 
@@ -215,6 +219,101 @@ check "DELETE malformed id returns 400" 400 "$code"
 code=$(http GET "$API/bookmarks/aaaaaaaaaaaaaaaaaaaaaaaa")
 check "valid-but-missing id returns 404" 404 "$code"
 echo "      message: $(jq_field "d['message']" < "$BODY")"
+
+# ------------------------------------------------------------
+say "13. Corrections: null / empty / whitespace handling on POST"
+code=$(http POST "$API/bookmarks" '{"title":"Null Description","url":"https://corrections.example/null-desc","description":null,"tags":["x"]}')
+check "POST null description returns 201" 201 "$code"
+check "null description stored as empty string" "" "$(jq_field "d['data']['description']" < "$BODY")"
+code=$(http POST "$API/bookmarks" '{"title":"Null Category","url":"https://corrections.example/null-cat","category":null}')
+check "POST null category returns 201" 201 "$code"
+check "null category falls back to General" "General" "$(jq_field "d['data']['category']" < "$BODY")"
+code=$(http POST "$API/bookmarks" '{"title":"Null Tags","url":"https://corrections.example/null-tags","tags":null}')
+check "POST null tags returns 201" 201 "$code"
+check "null tags stored as empty list" "[]" "$(jq_field "str(d['data']['tags'])" < "$BODY")"
+code=$(http POST "$API/bookmarks" '{"title":"   ","url":"https://corrections.example/ws-title"}')
+check "whitespace-only title returns 400" 400 "$code"
+code=$(http POST "$API/bookmarks" '{"title":"WS Url","url":"   "}')
+check "whitespace-only URL returns 400" 400 "$code"
+code=$(http POST "$API/bookmarks" '{"title":"WS Normalize","url":"  https://corrections.example/ws-normalize  ","description":"  hi  ","category":"  Work  ","tags":["  a  ",""]}')
+check "POST with padded values returns 201" 201 "$code"
+check "padded URL trimmed" "https://corrections.example/ws-normalize" "$(jq_field "d['data']['url']" < "$BODY")"
+check "padded description trimmed" "hi" "$(jq_field "d['data']['description']" < "$BODY")"
+check "padded category trimmed" "Work" "$(jq_field "d['data']['category']" < "$BODY")"
+check "empty tag dropped, whitespace trimmed" "['a']" "$(jq_field "str(d['data']['tags'])" < "$BODY")"
+code=$(http POST "$API/bookmarks" '{"title":"Dupe Tags","url":"https://corrections.example/dupe-tags","tags":["react","React","react","  ",""]}')
+check "duplicate/empty tags deduped case-insensitively" "['react']" "$(jq_field "str(d['data']['tags'])" < "$BODY")"
+code=$(http POST "$API/bookmarks" '{"title":"Num Desc","url":"https://corrections.example/x1","description":42}')
+check "numeric description returns 400" 400 "$code"
+code=$(http POST "$API/bookmarks" '{"title":"Tags Str","url":"https://corrections.example/x2","tags":"react"}')
+check "tags as string returns 400" 400 "$code"
+code=$(http POST "$API/bookmarks" '{"title":"Tags Num","url":"https://corrections.example/x3","tags":["ok",7]}')
+check "non-string tag element returns 400" 400 "$code"
+code=$(http POST "$API/bookmarks" '{"title":"Fav Str","url":"https://corrections.example/x4","isFavorite":"yes"}')
+check "non-boolean isFavorite returns 400" 400 "$code"
+
+# ------------------------------------------------------------
+say "14. Corrections: partial updates (PUT) preserve stored fields"
+code=$(http POST "$API/bookmarks" '{"title":"Update Fixture","url":"https://update-fixture.example/full","description":"original description","category":"Work","tags":["alpha","beta"]}')
+check "POST update fixture returns 201" 201 "$code"
+FIX_ID=$(jq_field "d['data']['_id']" < "$BODY")
+code=$(http PUT "$API/bookmarks/$FIX_ID" '{"isFavorite":true}')
+check "PUT only isFavorite returns 200" 200 "$code"
+check "PUT favorite kept every other field" "Update Fixture|https://update-fixture.example/full|original description|Work|['alpha', 'beta']|True" \
+  "$(jq_field "'|'.join([d['data']['title'],d['data']['url'],d['data']['description'],d['data']['category'],str(d['data']['tags']),str(d['data']['isFavorite'])])" < "$BODY")"
+code=$(http PUT "$API/bookmarks/$FIX_ID" '{"description":null}')
+check "PUT null description returns 200 (no crash)" 200 "$code"
+check "null description preserves stored value" "original description" "$(jq_field "d['data']['description']" < "$BODY")"
+code=$(http PUT "$API/bookmarks/$FIX_ID" '{"category":null}')
+check "PUT null category preserves stored value" "Work" "$(jq_field "d['data']['category']" < "$BODY")"
+code=$(http PUT "$API/bookmarks/$FIX_ID" '{"tags":null}')
+check "PUT null tags preserves stored value" "['alpha', 'beta']" "$(jq_field "str(d['data']['tags'])" < "$BODY")"
+code=$(http PUT "$API/bookmarks/$FIX_ID" '{"description":""}')
+check "PUT empty string clears description" "" "$(jq_field "d['data']['description']" < "$BODY")"
+code=$(http PUT "$API/bookmarks/$FIX_ID" '{"category":"   "}')
+check "PUT whitespace category falls back to General" "General" "$(jq_field "d['data']['category']" < "$BODY")"
+code=$(http PUT "$API/bookmarks/$FIX_ID" '{}')
+check "PUT empty object returns 200" 200 "$code"
+check "PUT empty object changed nothing" "General||True" \
+  "$(jq_field "'|'.join([d['data']['category'],d['data']['description'],str(d['data']['isFavorite'])])" < "$BODY")"
+code=$(http PUT "$API/bookmarks/$FIX_ID" '{"title":"Update Fixture","url":"https://developer.mozilla.org"}')
+check "PUT to another bookmark's URL returns 409" 409 "$code"
+code=$(http PUT "$API/bookmarks/aaaaaaaaaaaaaaaaaaaaaaaa" '{"description":null}')
+check "PUT null field to missing id returns 404" 404 "$code"
+LONG_TITLE=$(python3 -c "print('x'*121)")
+code=$(http PUT "$API/bookmarks/$FIX_ID" "{\"title\":\"$LONG_TITLE\"}")
+check "PUT over-long title returns 400" 400 "$code"
+code=$(http DELETE "$API/bookmarks/$FIX_ID")
+check "update fixture cleaned up" 200 "$code"
+
+# ------------------------------------------------------------
+say "15. Corrections: length limits, schema validation, malformed payloads"
+LONG_CAT=$(python3 -c "print('c'*41)")
+code=$(http POST "$API/bookmarks" "{\"title\":\"Limits Cat\",\"url\":\"https://limits.example/cat\",\"category\":\"$LONG_CAT\"}")
+check "41-char category returns 400" 400 "$code"
+echo "      errors: $(jq_field "str(d.get('errors'))" < "$BODY")"
+LONG_DESC=$(python3 -c "print('d'*501)")
+code=$(http POST "$API/bookmarks" "{\"title\":\"Limits Desc\",\"url\":\"https://limits.example/desc\",\"description\":\"$LONG_DESC\"}")
+check "501-char description returns 400" 400 "$code"
+LONG_URL="https://limits.example/$(python3 -c "print('a'*2031)")"
+code=$(http POST "$API/bookmarks" "{\"title\":\"Limits Url\",\"url\":\"$LONG_URL\"}")
+check "2049-char URL rejected by schema validation" 400 "$code"
+echo "      errors: $(jq_field "str(d.get('errors'))" < "$BODY")"
+code=$(http POST "$API/bookmarks" '{"title":"JS Url","url":"javascript:alert(1)"}')
+check "javascript: URL returns 400" 400 "$code"
+code=$(curl -s -o "$BODY" -w '%{http_code}' -X POST "$API/bookmarks" -H 'Content-Type: application/json' -d '{"title": broken')
+check "malformed JSON body returns 400" 400 "$code"
+echo "      message: $(jq_field "d['message']" < "$BODY")"
+code=$(curl -s -o "$BODY" -w '%{http_code}' -X POST "$API/bookmarks" -H 'Content-Type: application/json' -d 'null')
+check "null JSON body returns 400 (not 500)" 400 "$code"
+
+# ------------------------------------------------------------
+say "16. Corrections: cleanup of test fixtures (keeps the DB tidy)"
+http GET "$API/bookmarks?search=corrections.example" >/dev/null
+IDS=$(python3 -c "import json;d=json.load(open('$BODY'));print(' '.join(b['_id'] for b in d['data']))" 2>/dev/null)
+for id in $IDS; do curl -s -o /dev/null -X DELETE "$API/bookmarks/$id"; done
+code=$(http GET "$API/bookmarks?search=corrections.example")
+check "corrections fixtures removed" "0" "$(jq_field "d['count']" < "$BODY")"
 
 # ------------------------------------------------------------
 say "Bonus: stats endpoint + unknown route"

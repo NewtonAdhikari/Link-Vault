@@ -40,6 +40,9 @@ const bookmarkSchema = new mongoose.Schema(
       type: String,
       trim: true,
       default: 'General',
+      // Matches the 40-char limit that validateBookmark enforces at the API
+      // layer, so direct model writes get the same rule.
+      maxlength: [40, 'Category must be 40 characters or fewer'],
     },
     tags: [{ type: String, trim: true }],
     isFavorite: {

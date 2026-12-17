@@ -2,7 +2,7 @@
 const Bookmark = require('../models/Bookmark');
 const Category = require('../models/Category');
 const asyncHandler = require('../middleware/asyncHandler');
-const { escapeRegex } = require('../utils/helpers');
+const { escapeRegex, normalizeTags } = require('../utils/helpers');
 
 // Case-insensitive URL duplicate check, so "https://GitHub.com" counts as the
 // same bookmark as "https://github.com". excludeId skips the bookmark that is
@@ -44,8 +44,12 @@ exports.getBookmark = asyncHandler(async (req, res) => {
 });
 
 // POST /api/bookmarks
+// validateBookmark has already normalized nulls and rejected wrong types, so
+// every field below is a string/array/boolean or undefined. Undefined optional
+// fields fall back to the documented defaults ('' / 'General' / [] / false).
 exports.createBookmark = asyncHandler(async (req, res) => {
-  const { title, url, description, category, tags, isFavorite } = req.body;
+  const body = req.body || {};
+  const { title, url, description, category, tags, isFavorite } = body;
 
   // Friendly duplicate handling: the same URL cannot be saved twice
   const duplicate = await findUrlDuplicate(url.trim());
@@ -60,7 +64,7 @@ exports.createBookmark = asyncHandler(async (req, res) => {
     url: url.trim(),
     description: (description || '').trim(),
     category: (category || 'General').trim() || 'General',
-    tags: Array.isArray(tags) ? tags.map((tag) => tag.trim()).filter(Boolean) : [],
+    tags: normalizeTags(tags),
     isFavorite: Boolean(isFavorite),
   });
 
@@ -68,16 +72,23 @@ exports.createBookmark = asyncHandler(async (req, res) => {
 });
 
 // PUT /api/bookmarks/:id
+// Partial-update semantics (documented in the README):
+//   field omitted  -> keep the stored value (safe partial update)
+//   field = null   -> normalized to "omitted" by validateBookmark, keeps value
+//   field = ""/[]  -> explicit clear: description "", category "General",
+//                     tags [] (whitespace-only strings behave like "")
 exports.updateBookmark = asyncHandler(async (req, res) => {
   const bookmark = await Bookmark.findById(req.params.id);
   if (!bookmark) {
     return res.status(404).json({ success: false, message: 'Bookmark not found' });
   }
 
-  const { title, url, description, category, tags, isFavorite } = req.body;
+  const body = req.body || {};
+  const { title, url, description, category, tags, isFavorite } = body;
 
-  // If the URL changes, make sure no OTHER bookmark already uses it
-  if (url && url.trim() !== bookmark.url) {
+  // If the URL changes (compared case-insensitively, matching the duplicate
+  // check), make sure no OTHER bookmark already uses it
+  if (url !== undefined && url.trim().toLowerCase() !== bookmark.url.toLowerCase()) {
     const duplicate = await findUrlDuplicate(url.trim(), bookmark._id);
     if (duplicate) {
       return res
@@ -86,16 +97,15 @@ exports.updateBookmark = asyncHandler(async (req, res) => {
     }
   }
 
+  // Only touch the fields that were actually sent — updating one field never
+  // erases the others. save() runs full schema validation and bumps updatedAt.
   if (title !== undefined) bookmark.title = title.trim();
   if (url !== undefined) bookmark.url = url.trim();
   if (description !== undefined) bookmark.description = description.trim();
   if (category !== undefined) bookmark.category = category.trim() || 'General';
-  if (tags !== undefined) {
-    bookmark.tags = Array.isArray(tags) ? tags.map((tag) => tag.trim()).filter(Boolean) : [];
-  }
-  if (isFavorite !== undefined) bookmark.isFavorite = Boolean(isFavorite);
+  if (tags !== undefined) bookmark.tags = normalizeTags(tags);
+  if (isFavorite !== undefined) bookmark.isFavorite = isFavorite;
 
-  // save() runs full schema validation and bumps updatedAt automatically
   const updated = await bookmark.save();
   res.json({ success: true, data: updated });
 });

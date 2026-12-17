@@ -251,3 +251,78 @@ server — and this time also exercised the new graceful-shutdown path on SIGTER
 All Phase 1 functionality still passes (nothing regressed), and the new capabilities —
 rename, case-insensitive duplicate handling, rate limiting, retry flows — are verified at both
 the API and the UI level.
+
+## 10. Phase 3 — backend corrections (2026-12-17)
+
+A dedicated backend review pass ("make the existing app reliable, robust against invalid
+inputs and maintainable — without changing architecture, functionality or API compatibility")
+found and fixed the defects below. No feature was removed; no new dependency, middleware or
+endpoint was added; the frontend needed **no changes** (it never sends `null` payloads, and its
+full-payload PUT behaves identically under the new rules).
+
+### 10.1 Bugs found and fixed (root causes)
+
+| # | Defect | Root cause | Fix | Verified by |
+| --- | --- | --- | --- | --- |
+| 1 | `PUT {"description": null}` / `{"category": null}` crashed with **500** | `validateBookmark` let explicit `null` through; `updateBookmark` then called `.trim()` on it | documented null rule + validator now normalizes `req.body` (`null` → omitted), so controllers never see a raw null | suite §14: 200 + stored value preserved; §13: POST `null` → 201 + default |
+| 2 | `PUT {"tags": null}` silently **wiped** the tags | `Array.isArray(null)` → `false` → assigned `[]` | `null` = omitted → tags preserved | suite §14 |
+| 3 | **Partial updates impossible** — `PUT {"isFavorite": true}` returned 400 "Title is required" | validator demanded `title`+`url` on every PUT | PUT: title/url optional but fully validated when sent; POST keeps them required | suite §14: favorite-only PUT keeps every other field |
+| 4 | Schema **didn't enforce** the documented 40-char category cap (a 41-char category passed `validateSync()`) | `maxlength` missing from the schema | `maxlength: [40, …]` added; message text identical to the API's | suite §13/§15 + a `validateSync()` probe script |
+| 5 | Unexpected errors (driver failures, internal bugs) leaked raw `err.message` to clients | errorHandler trusted `err.message` for every error | only operational errors (<500 carrying `statusCode`) send their message; anything else → generic 500, details logged server-side only | suite §15 + server-log inspection |
+| 6 | Duplicate tags stored (`["react","React","react","  ",""]`) | no dedupe/normalize step | shared `normalizeTags()` helper: trim → drop empties → case-insensitive dedupe (first spelling kept, order preserved) | suite §13 |
+| 7 | Description length checked on the raw value while the schema validates **after** trimming → padded >500-char values disagreed between layers | raw `.length` check | API now checks the trimmed length, matching schema behavior | suite §15 (501 chars → 400) |
+| 8 | Malformed JSON body → raw parser message; literal `null` body → controller TypeError (500) | body-parser errors unmapped; controller destructured `req.body` unsafely | `entity.parse.failed` → friendly 400 "Request body must be valid JSON"; `req.body \|\| {}` guards in both controllers | suite §15: both cases return 400, not 500 |
+| 9 | Update's duplicate-URL guard compared case-sensitively while the duplicate check itself is case-insensitive | inconsistent comparison | guard now compares lowercased trimmed values (also skips needless queries for unchanged URLs) | suite §11 case-variant edit still 200 |
+| 10 | Suite counter bug: §9's static check incremented the pass counter **twice** ("48 passed" = 47 printed checks + 1 phantom) | manual `PASS=$((PASS+1))` next to `check()`, which already counts | manual increments removed; reported totals now equal printed PASS lines | Phase 3 run: 87 printed = 87 reported |
+
+### 10.2 New/changed validation rules (documented in README §7)
+
+- Explicit `null` on any **optional** field (description, category, tags, isFavorite) means
+  "not provided": defaults on create, stored value preserved on update. Required fields
+  (title, url) still reject `null` with 400.
+- Wrong types (number, object, non-array tags, non-boolean isFavorite) → 400 with the existing
+  per-field messages (messages unchanged for API compatibility).
+- Tags: must be an array of strings, ≤ 10 items, trimmed, empty entries dropped, duplicates
+  removed case-insensitively.
+- Category ≤ 40 chars now enforced by the schema too (same message as the API layer).
+- PUT supports partial updates; a 2049-char URL → 400 proves the Mongoose schema
+  ValidationError mapping end-to-end (URL length is intentionally single-sourced in the schema).
+
+### 10.3 Test suite — extended and re-run: 87 passed, 0 failed
+
+New suite sections §13–16 add **40 checks** (suite grew 47 → 87):
+
+- **§13 null/empty/whitespace on POST (18 checks)** — `null` description/category/tags get
+  defaults; whitespace-only title/url → 400; padded values trimmed; empty/duplicate tags
+  cleaned; numeric description, string tags, numeric tag element, non-boolean isFavorite → 400.
+- **§14 partial updates (15 checks)** — PUT one field keeps all others; `null` description/
+  category/tags preserve stored values (no 500); `""` clears explicitly; whitespace category →
+  "General"; empty object is a no-op; duplicate URL on update → 409; missing id → 404; >120-char
+  title → 400.
+- **§15 length limits + malformed payloads (6 checks)** — 41-char category, 501-char
+  description, 2049-char URL (schema layer), `javascript:` URL, broken JSON, `null` JSON body —
+  all 400 with friendly messages.
+- **§16 fixture cleanup (1 check)** — the suite leaves the DB with the 3 demo bookmarks again.
+
+Raw output: [`api-test-results.txt`](api-test-results.txt), "PHASE 3 RUN" block
+(`RESULT: 87 passed, 0 failed`; printed PASS lines = reported total).
+
+### 10.4 Re-verification
+
+- `node --check` on all five modified server files: clean. API restarted with the new code;
+  suite §10 again stopped and restarted **both** mongod and the API — persistence re-proved.
+- Headless Chrome: dashboard renders live stats (3 bookmarks / 2 favorites / 4 categories) and
+  the recent list through the real API — **zero console errors**. No frontend code changed.
+- Server log: **no `[errorHandler]` entries during the green run** (the only entries are from
+  earlier failing runs of the buggy code while iterating — those 500s no longer occur and,
+  with the new handler, would be logged server-side with a generic client message anyway).
+
+### 10.5 Remaining limitations (deliberately unchanged)
+
+- No per-tag length cap (bounded in practice by the 10 kB body limit); URL ≤ 2048 chars is
+  intentionally enforced only at the schema level (single source of truth, same 400 shape).
+- Trailing-slash URL variants remain distinct bookmarks; URL reachability is not checked;
+  `bookmark.category` stays a free string per the spec (deleting a category moves its
+  bookmarks to "General").
+- The test suite is a bash/curl HTTP suite by design (no JS test framework in the repo);
+  porting to Vitest/Supertest remains a future improvement (README §16).

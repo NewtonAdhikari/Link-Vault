@@ -81,7 +81,9 @@ document → client refreshes the list and shows a toast.
 
 Any thrown/rejected error lands in the centralized `errorHandler`, which maps known error
 types (CastError → 400, duplicate key → 409, schema ValidationError → 400 with field messages)
-and returns a consistent `{ success: false, message, errors? }` JSON body.
+and returns a consistent `{ success: false, message, errors? }` JSON body. Unexpected failures
+(driver errors, bugs) return a **generic** 500 message — details are logged server-side only,
+never sent to the client.
 
 ## 6. Folder structure
 
@@ -130,12 +132,25 @@ linkvault/
 | `title` | String | **required**, trimmed, max 120 chars |
 | `url` | String | **required**, max 2048 chars, custom validator: must parse with `new URL()` and use `http://` or `https://` |
 | `description` | String | optional, max 500 chars, default `""` |
-| `category` | String | default `"General"`, trimmed, max 40 chars |
-| `tags` | Array\<String\> | optional, max 10 items (validated in middleware), each trimmed |
+| `category` | String | default `"General"`, trimmed, max 40 chars (enforced in the API validator **and** the schema) |
+| `tags` | Array\<String\> | optional, max 10 items (validated in middleware), each trimmed, empty entries dropped, duplicates removed case-insensitively (first spelling kept) |
 | `isFavorite` | Boolean | default `false` |
 | `createdAt` / `updatedAt` | Date | managed automatically by Mongoose `timestamps: true` |
 
 Indexes: `{ category: 1 }` and `{ isFavorite: 1 }` for the common filter queries.
+
+**Field semantics on POST and PUT** (documented API rule):
+
+| You send | POST (create) | PUT (update) |
+| --- | --- | --- |
+| field omitted | default (`""` / `General` / `[]` / `false`) | stored value kept (safe partial update) |
+| field `null` | same as omitted (default) | same as omitted (stored value kept) |
+| `""` / whitespace-only | trimmed (`""` → empty, category → `General`) | explicit clear (`""`, `General`, `[]`) |
+| wrong type (number, object, non-array) | **400** validation error | **400** validation error |
+| invalid URL / `javascript:` scheme | **400** | **400** |
+
+PUT supports **partial updates**: `title` and `url` are required on POST but optional on PUT
+(any that are sent are fully validated). Updating one field never erases the others.
 
 ### Category (`categories` collection)
 
@@ -159,7 +174,7 @@ Base URL: `http://localhost:5000/api` — all responses use
 | POST | `/api/bookmarks` | Create a bookmark (validated; duplicate URL → 409) | 201 |
 | GET | `/api/bookmarks/stats` | `{ totalBookmarks, totalFavorites, totalCategories, recentBookmarks[5] }` | 200 |
 | GET | `/api/bookmarks/:id` | Single bookmark (invalid id → 400, missing → 404) | 200 |
-| PUT | `/api/bookmarks/:id` | Update a bookmark (full payload from the form) | 200 |
+| PUT | `/api/bookmarks/:id` | Update a bookmark — partial updates allowed: omitted fields keep their stored value, explicit `null` is treated as omitted, `""` clears (duplicate URL → 409) | 200 |
 | DELETE | `/api/bookmarks/:id` | Delete a bookmark | 200 |
 | PATCH | `/api/bookmarks/:id/favorite` | Toggle `isFavorite` on/off | 200 |
 | GET | `/api/categories` | List categories, each with a live `bookmarkCount` | 200 |
@@ -286,13 +301,15 @@ All screenshots were captured from the running application during testing.
 ## 13. Testing results
 
 All 12 required test scenarios **pass**, verified two ways: a scripted HTTP suite against the
-API (**48 checks, 48 passed, 0 failed** after the Phase 2 refactor — raw output in
-[`docs/api-test-results.txt`](docs/api-test-results.txt)) and a full manual run in a real
+API (**87 checks, 87 passed, 0 failed** after the Phase 3 backend-corrections pass — raw output
+in [`docs/api-test-results.txt`](docs/api-test-results.txt)) and a full manual run in a real
 headless Chrome (12 screenshots above). MongoDB persistence was proven by stopping **both**
 `mongod` and the API server, restarting them, and confirming all data *and edits* survived. The
-suite also covers the category-rename endpoint and case-insensitive duplicate URLs, and is
-fully re-runnable; rate limiting was verified live (61-request burst → friendly 429). See
-[`docs/testing-report.md`](docs/testing-report.md) §9 and
+suite also covers the category-rename endpoint, case-insensitive duplicate URLs, and the
+Phase 3 validation/error-handling cases (null handling, partial updates, length limits,
+malformed payloads — §13–16 of the suite), and is fully re-runnable; rate limiting was
+verified live (61-request burst → friendly 429). See
+[`docs/testing-report.md`](docs/testing-report.md) §9–10 and
 [`docs/refactor-report.md`](docs/refactor-report.md) for the full change list.
 
 | Scenario | Result | Scenario | Result |
@@ -332,7 +349,8 @@ rather than fabricated usage evidence, as the assessment requires.
   and `https://github.com` now collide, but trailing-slash variants (`/` vs none) are still
   treated as different URLs.
 - **URL reachability is not checked** — a bookmark can be saved for a URL that is offline.
-- **Duplicate-tag or tag normalization** beyond trimming is not applied (case is preserved).
+- **Tag entries have no per-item length cap** — the 10 kB request-body limit bounds them in
+  practice; duplicates are removed case-insensitively, and the first spelling seen is kept.
 - The favorites list does not paginate; the list is intended for personal-scale collections.
 - Rate limiting is per-IP and in-memory (`express-rate-limit`): budgets reset when the API
   restarts; behind a reverse proxy, `trust proxy` settings would need adjusting.

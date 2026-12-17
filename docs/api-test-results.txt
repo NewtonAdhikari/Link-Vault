@@ -103,3 +103,168 @@ PASS  GET /stats returns 200                               (HTTP 200)
 PASS  unknown route returns 404                            (HTTP 404)
 
 ================ RESULT: 48 passed, 0 failed ================
+
+================================================================
+== PHASE 3 RUN — backend corrections re-verification — 2026-12-17 20:44:23
+== New §13–16: null/empty/whitespace handling, partial updates,
+== length limits, malformed payloads, schema validation, cleanup
+== Note: a counter bug in §9 (double-incremented pass counter) was
+== fixed; this run reports only actual executed checks.
+================================================================
+
+LinkVault API test suite — 2026-12-17 20:44:00
+Target: http://localhost:5000/api
+
+=== 0. Pre-clean leftovers from earlier runs (keeps the suite re-runnable) ===
+      pre-cleaned bookmark 6b244924a57b5e4f15a6faf0
+      pre-cleaned category 'Testing'
+
+=== 1. Add bookmark (POST /api/bookmarks) ===
+PASS  POST valid bookmark returns 201                      (HTTP 201)
+      created id: 6b244990ab1338fd95e3af07  title: MDN Web Docs  createdAt: 2026-12-17T20:44:00.826Z
+
+=== 2. Retrieve bookmarks (GET /api/bookmarks) ===
+PASS  GET list returns 200                                 (HTTP 200)
+      count field: 3  titles: ['MDN Web Docs', 'React Documentation', 'GitHub']
+PASS  GET single bookmark by id                            (HTTP 200)
+PASS  GET single returns correct title                     (HTTP MDN Web Docs)
+
+=== 3. Edit bookmark (PUT /api/bookmarks/:id) ===
+PASS  PUT update returns 200                               (HTTP 200)
+PASS  description updated                                  (HTTP Web technology reference (edited via PUT))
+      updatedAt bumped: 2026-12-17T20:44:01.027Z
+
+=== 4. Delete bookmark (DELETE /api/bookmarks/:id) ===
+PASS  DELETE returns 200                                   (HTTP 200)
+PASS  GET deleted bookmark returns 404                     (HTTP 404)
+
+=== 5. Favorites (PATCH /api/bookmarks/:id/favorite) ===
+PASS  toggle ON returns 200                                (HTTP 200)
+PASS  isFavorite is now true                               (HTTP True)
+      message: Added to favorites
+PASS  toggle OFF returns 200                               (HTTP 200)
+PASS  isFavorite is now false                              (HTTP False)
+      (toggled back ON for demo data)
+      favorites filter count: 2  titles: ['MDN Web Docs', 'GitHub']
+
+=== 6. Create categories (POST /api/categories) ===
+PASS  POST category returns 201                            (HTTP 201)
+      created: Testing
+PASS  duplicate (case-insensitive) returns 409             (HTTP 409)
+      message: Category "Testing" already exists
+PASS  GET categories returns 200                           (HTTP 200)
+      categories: ['Design:0', 'Development:2', 'Learning:1', 'Testing:0']
+
+=== 6b. Rename category (PUT /api/categories/:id) ===
+PASS  PUT rename (with bookmarks) returns 200              (HTTP 200)
+PASS  bookmarks follow the rename                          (HTTP 1)
+PASS  rename onto existing name returns 409                (HTTP 409)
+PASS  rename to a free name returns 200                    (HTTP 200)
+PASS  rename back returns 200                              (HTTP 200)
+PASS  rename bookmarks-category back returns 200           (HTTP 200)
+PASS  bookmarks restored after rename back                 (HTTP 1)
+PASS  PUT malformed id returns 400                         (HTTP 400)
+PASS  PUT missing id returns 404                           (HTTP 404)
+
+=== 7. Search bookmarks (?search=) ===
+PASS  search returns 200                                   (HTTP 200)
+      results: ['GitHub']
+PASS  search 'github' finds only GitHub                    (HTTP 1)
+PASS  search also matches URL                              (HTTP 1)
+PASS  no match returns empty list                          (HTTP 0)
+
+=== 8. Filter by category (?category=) ===
+PASS  filter Learning returns 200                          (HTTP 200)
+      results: ['MDN Web Docs']
+PASS  filter Learning finds only MDN                       (HTTP 1)
+PASS  combined filter category+favorite                    (HTTP 1)
+
+=== 9. Open saved URLs safely (static check of client source) ===
+PASS  Visit links use target=_blank + rel=noopener noreferrer (HTTP ok)
+      (runtime verification: browser showed href=https://github.com, target=_blank, rel=noopener noreferrer)
+
+=== 10. MongoDB persistence (restart mongod AND the API server) ===
+      bookmarks before restart: 3
+      API server stopped
+      mongod stopped
+      mongod restarted (dbpath: server/data)
+      API server restarted
+PASS  data survives full restart (not mock/localStorage)   (HTTP 3)
+PASS  edited bookmark still readable after restart         (HTTP 200)
+PASS  edits persisted too                                  (HTTP Web technology reference (edited via PUT))
+
+=== 11. Invalid URL + missing title validation ===
+PASS  invalid URL returns 400                              (HTTP 400)
+      errors: {'url': 'Enter a valid URL, for example https://example.com'}
+PASS  empty title returns 400                              (HTTP 400)
+PASS  non-http(s) scheme returns 400                       (HTTP 400)
+PASS  duplicate URL returns 409                            (HTTP 409)
+      message: A bookmark with this URL already exists
+PASS  duplicate URL (case-insensitive) returns 409         (HTTP 409)
+PASS  editing own bookmark to a case variant returns 200   (HTTP 200)
+PASS  case-variant test bookmark cleaned up                (HTTP 200)
+
+=== 12. Invalid MongoDB IDs and missing records ===
+PASS  GET malformed id returns 400                         (HTTP 400)
+      message: '12345' is not a valid MongoDB ID
+PASS  DELETE malformed id returns 400                      (HTTP 400)
+PASS  valid-but-missing id returns 404                     (HTTP 404)
+      message: Bookmark not found
+
+=== 13. Corrections: null / empty / whitespace handling on POST ===
+PASS  POST null description returns 201                    (HTTP 201)
+PASS  null description stored as empty string              (HTTP )
+PASS  POST null category returns 201                       (HTTP 201)
+PASS  null category falls back to General                  (HTTP General)
+PASS  POST null tags returns 201                           (HTTP 201)
+PASS  null tags stored as empty list                       (HTTP [])
+PASS  whitespace-only title returns 400                    (HTTP 400)
+PASS  whitespace-only URL returns 400                      (HTTP 400)
+PASS  POST with padded values returns 201                  (HTTP 201)
+PASS  padded URL trimmed                                   (HTTP https://corrections.example/ws-normalize)
+PASS  padded description trimmed                           (HTTP hi)
+PASS  padded category trimmed                              (HTTP Work)
+PASS  empty tag dropped, whitespace trimmed                (HTTP ['a'])
+PASS  duplicate/empty tags deduped case-insensitively      (HTTP ['react'])
+PASS  numeric description returns 400                      (HTTP 400)
+PASS  tags as string returns 400                           (HTTP 400)
+PASS  non-string tag element returns 400                   (HTTP 400)
+PASS  non-boolean isFavorite returns 400                   (HTTP 400)
+
+=== 14. Corrections: partial updates (PUT) preserve stored fields ===
+PASS  POST update fixture returns 201                      (HTTP 201)
+PASS  PUT only isFavorite returns 200                      (HTTP 200)
+PASS  PUT favorite kept every other field                  (HTTP Update Fixture|https://update-fixture.example/full|original description|Work|['alpha', 'beta']|True)
+PASS  PUT null description returns 200 (no crash)          (HTTP 200)
+PASS  null description preserves stored value              (HTTP original description)
+PASS  PUT null category preserves stored value             (HTTP Work)
+PASS  PUT null tags preserves stored value                 (HTTP ['alpha', 'beta'])
+PASS  PUT empty string clears description                  (HTTP )
+PASS  PUT whitespace category falls back to General        (HTTP General)
+PASS  PUT empty object returns 200                         (HTTP 200)
+PASS  PUT empty object changed nothing                     (HTTP General||True)
+PASS  PUT to another bookmark's URL returns 409            (HTTP 409)
+PASS  PUT null field to missing id returns 404             (HTTP 404)
+PASS  PUT over-long title returns 400                      (HTTP 400)
+PASS  update fixture cleaned up                            (HTTP 200)
+
+=== 15. Corrections: length limits, schema validation, malformed payloads ===
+PASS  41-char category returns 400                         (HTTP 400)
+      errors: {'category': 'Category must be 40 characters or fewer'}
+PASS  501-char description returns 400                     (HTTP 400)
+PASS  2049-char URL rejected by schema validation          (HTTP 400)
+      errors: {'url': 'URL must be 2048 characters or fewer'}
+PASS  javascript: URL returns 400                          (HTTP 400)
+PASS  malformed JSON body returns 400                      (HTTP 400)
+      message: Request body must be valid JSON
+PASS  null JSON body returns 400 (not 500)                 (HTTP 400)
+
+=== 16. Corrections: cleanup of test fixtures (keeps the DB tidy) ===
+PASS  corrections fixtures removed                         (HTTP 0)
+
+=== Bonus: stats endpoint + unknown route ===
+PASS  GET /stats returns 200                               (HTTP 200)
+      stats: {'totalBookmarks': 3, 'totalFavorites': 2, 'totalCategories': 4}  recent: 3 recent items
+PASS  unknown route returns 404                            (HTTP 404)
+
+================ RESULT: 87 passed, 0 failed ================
