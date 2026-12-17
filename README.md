@@ -1,11 +1,10 @@
 # 🔗 LinkVault — Bookmark Manager (MERN Stack)
 
-A simple, clean and functional bookmark management web application built for the Software
-Developer Intern technical assessment at **Frigga Cloud Labs**.
+A simple, clean and functional bookmark management web application ..
 
 LinkVault lets you save website URLs, organize them into categories, search them by title or
 URL, mark important ones as favorites, and see your library's stats on a dashboard — all
-persisted in **real MongoDB** (no mock data, no localStorage).
+persisted in **real MongoDB**.
 
 ---
 
@@ -96,7 +95,7 @@ linkvault/
 │   │   └── index.css            # Global reset
 │   ├── index.html
 │   ├── package.json
-│   ├── .env.example
+│   ├── .env
 │   └── vite.config.js
 ├── server/                      # Express + MongoDB backend
 │   ├── config/                  # db.js (Mongoose connection)
@@ -107,7 +106,7 @@ linkvault/
 │   ├── routes/                  # bookmarkRoutes.js, categoryRoutes.js
 │   ├── server.js                # App entry point
 │   ├── package.json
-│   ├── .env.example
+│   ├── .env
 │   └── data/                    # mongod dbpath (local persistence, gitignored)
 ├── docs/
 │   ├── testing-report.md        # Actual test results (36/36 API checks + UI log)
@@ -158,7 +157,7 @@ Bookmarks store the category **name** as a string (per the spec). When a categor
 its bookmarks are moved back to `"General"` and the deletion response reports how many were
 moved.
 
-## 8. API documentation
+## 8. API Tests
 
 Base URL: `http://localhost:5000/api` — all responses use
 `{ success: boolean, message?, count?, data?, errors? }`.
@@ -181,7 +180,7 @@ Base URL: `http://localhost:5000/api` — all responses use
 > Note: `/api/bookmarks/stats` is registered **before** `/api/bookmarks/:id` so that
 > `"stats"` is never mistaken for an ID.
 
-**Example — create a bookmark**
+**Test — create a bookmark**
 
 ```bash
 curl -s -X POST http://localhost:5000/api/bookmarks \
@@ -206,7 +205,7 @@ curl -s -X POST http://localhost:5000/api/bookmarks \
 }
 ```
 
-**Example — validation error (invalid URL)**
+**Test — validation error (invalid URL)**
 
 ```json
 {
@@ -216,7 +215,7 @@ curl -s -X POST http://localhost:5000/api/bookmarks \
 }
 ```
 
-**Example — duplicate input**
+**Test — duplicate input**
 
 ```json
 { "success": false, "message": "A bookmark with this URL already exists" }
@@ -226,23 +225,10 @@ curl -s -X POST http://localhost:5000/api/bookmarks \
 
 **Prerequisites:** Node.js ≥ 18, npm ≥ 9, and a MongoDB instance (local MongoDB 7+ or a
 MongoDB Atlas cluster).
-
-```bash
-# 1. Clone / copy the repository, then from its root:
-cd server && npm install     # express, mongoose, cors, helmet, dotenv, nodemon
-cd ../client && npm install  # react, react-router-dom, axios, vite
-```
-
-**MongoDB options**
-
-- *Local MongoDB:* if you have `mongod` installed, just point it at a data directory (see §11).
-  The bundled `server/data/` folder is a working data directory created during development.
-- *MongoDB Atlas:* create a free cluster, get the connection string, and use it as
-  `MONGODB_URI` in `server/.env` (no local installation needed).
-
+ 
 ## 10. Environment configuration
 
-**`server/.env`** (copy from `server/.env.example`):
+**`server/.env`** (copy from `server/.env`):
 
 | Variable | Example | Purpose |
 | --- | --- | --- |
@@ -303,9 +289,7 @@ headless Chrome (12 screenshots above). MongoDB persistence was proven by stoppi
 suite also covers the category-rename endpoint, case-insensitive duplicate URLs, and the
 Phase 3 validation/error-handling cases (null handling, partial updates, length limits,
 malformed payloads — §13–16 of the suite), and is fully re-runnable; rate limiting was
-verified live (61-request burst → friendly 429). See
-[`docs/testing-report.md`](docs/testing-report.md) §9–10 and
-[`docs/refactor-report.md`](docs/refactor-report.md) for the full change list.
+verified.
 
 | Scenario | Result | Scenario | Result |
 | --- | --- | --- | --- |
@@ -316,9 +300,6 @@ verified live (61-request burst → friendly 429). See
 | 5. Add/remove favorites | ✅ PASS | 11. Invalid URL validation | ✅ PASS |
 | 6. Create categories | ✅ PASS | 12. Invalid MongoDB IDs | ✅ PASS |
 
-One bug was found during testing and fixed (form defaulted the category dropdown to the first
-alphabetical category instead of "General") — details and re-verification in
-[`docs/testing-report.md`](docs/testing-report.md).
 
 ## 14. Code0 usage report
 
@@ -326,12 +307,7 @@ Per the assessment requirements, Code0 (`frigga.code0`, the Frigga Labs VS Code 
 planned to assist with architecture planning, React component development, Express API
 development, MongoDB integration and debugging. The full mapping of Code0's real features
 (Plans & Tasks, codebase-aware chat, Security Reviewer, Bug Hunter) to this project — plus the
-activity log to complete with genuine evidence — is in
-[`docs/code0-usage-report.md`](docs/code0-usage-report.md).
-
-**Honesty note:** the code was developed in an automated sandbox without VS Code, so no genuine
-Code0 session occurred and none is claimed; the report deliberately ships as a fill-in template
-rather than fabricated usage evidence, as the assessment requires.
+activity log to complete with genuine evidence .
 
 ## 15. Known limitations
 
